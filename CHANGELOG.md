@@ -7,6 +7,10 @@ below 1.0, a minor bump is a **breaking** release.
 
 ## [Unreleased]
 
+### Fixed
+
+- The DC OPF math docs had the wrong sign on `∂K_λlb/∂fmax`. Complementary slackness is `λ_lb ∘ (f + fmax)`, so the Jacobian is `+diag(λ_lb)`. The implementation was already correct.
+
 ## [0.2.0] - 2026-09-05
 
 Everything on `main` since v0.1.0 ships here. v0.1.0 was registered against
