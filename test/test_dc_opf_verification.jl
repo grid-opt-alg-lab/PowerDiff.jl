@@ -24,6 +24,8 @@ using LinearAlgebra
 using SparseArrays
 using Test
 
+import PowerDiff: kkt, flatten_variables, calc_kkt_jacobian_flowlimit
+
 @testset "DC OPF Finite-Difference Verification" begin
     # Base 2-bus network setup (matches existing pattern from runtests.jl)
     n, m, k = 2, 1, 1
@@ -107,6 +109,54 @@ using Test
         check_primal(dva_dfmax, sol_base, sol_pert, s -> s.va, 1)
         check_primal(dpg_dfmax, sol_base, sol_pert, s -> s.pg, 1)
         check_primal(df_dfmax, sol_base, sol_pert, s -> s.f, 1)
+
+        # The 2-bus case above is interior (f = 0.5, fmax = 0.8), so λ_lb = 0
+        # and ∂K_λlb/∂fmax is never exercised. Reverse line 2 (3→1) so the
+        # transfer from bus 1 to bus 3 sits on the lower limit.
+        @testset "lower-limit binding" begin
+            A_lb = sparse([
+                 1.0  -1.0   0.0;   # line 1: 1→2
+                -1.0   0.0   1.0;   # line 2: 3→1 (binds at f = -fmax)
+                 0.0   1.0  -1.0    # line 3: 2→3
+            ])
+            G_lb = sparse([
+                1.0  0.0;
+                0.0  1.0;
+                0.0  0.0
+            ])
+            fmax_lb = [10.0, 0.5, 10.0]
+            d_lb = [0.0, 0.0, 1.0]
+            mknet_lb(fmax) = DCNetwork(3, 3, 2, A_lb, G_lb, [-10.0, -10.0, -10.0];
+                fmax=fmax, gmax=[2.0, 2.0], gmin=[0.0, 0.0],
+                cl=[6.0, 30.0], cq=[0.0, 0.0], ref_bus=1, tau=0.0)
+
+            net_lb = mknet_lb(fmax_lb)
+            prob_lb, sol_lb = solve_opf(net_lb, d_lb)
+
+            @test sol_lb.f[2] ≈ -fmax_lb[2] atol=1e-6
+            @test sol_lb.lam_lb[2] > 1.0
+
+            fmax_lb_pert = copy(fmax_lb)
+            fmax_lb_pert[2] += delta
+            _, sol_lb_pert = solve_opf(mknet_lb(fmax_lb_pert), d_lb)
+
+            check_primal(calc_sensitivity(prob_lb, :va, :fmax), sol_lb, sol_lb_pert, s -> s.va, 2)
+            check_primal(calc_sensitivity(prob_lb, :pg, :fmax), sol_lb, sol_lb_pert, s -> s.pg, 2)
+            check_primal(calc_sensitivity(prob_lb, :f, :fmax),  sol_lb, sol_lb_pert, s -> s.f, 2)
+
+            # Residual Jacobian ∂K/∂fmax at fixed z: K_λlb = λ_lb ∘ (f + fmax)
+            # so the λ_lb block is +diag(λ_lb), not -diag(λ_lb).
+            z = flatten_variables(sol_lb, prob_lb)
+            _, idx = kkt_layout(prob_lb)
+            e, h = 2, 1e-6
+            fmax_h = copy(fmax_lb)
+            fmax_h[e] += h
+            fd_K = (kkt(z, mknet_lb(fmax_h), d_lb) .- kkt(z, net_lb, d_lb)) ./ h
+            J_fmax = calc_kkt_jacobian_flowlimit(prob_lb, sol_lb)
+            @test J_fmax[idx.lam_lb[e], e] ≈ sol_lb.lam_lb[e]
+            @test fd_K[idx.lam_lb[e]] ≈ sol_lb.lam_lb[e] atol=1e-4
+            @test J_fmax[idx.lam_lb[e], e] ≈ fd_K[idx.lam_lb[e]] atol=1e-4
+        end
     end
 
     # =========================================================================

@@ -157,7 +157,7 @@ Linear cost ``c_l`` enters stationarity w.r.t. ``g``:
 
 Flow limits enter the complementary slackness conditions:
 ```math
-\frac{\partial K_{\lambda_{\text{lb}}}}{\partial f_{\max}} = -\operatorname{diag}(\lambda_{\text{lb}}), \qquad
+\frac{\partial K_{\lambda_{\text{lb}}}}{\partial f_{\max}} = \operatorname{diag}(\lambda_{\text{lb}}), \qquad
 \frac{\partial K_{\lambda_{\text{ub}}}}{\partial f_{\max}} = \operatorname{diag}(\lambda_{\text{ub}})
 ```
 
